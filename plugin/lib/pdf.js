@@ -248,7 +248,8 @@ export async function runPdfiumText(file, pages, options = {}) {
   if (!python) throw new Error('没有可用的 PDFium Python（vendor/rapidocr 缺失）')
   const script = pdfiumScriptPath()
   if (!fs.existsSync(script)) throw new Error('缺少内置 pdf_pdfium.py')
-  const env = { ...process.env }
+  // 强制 UTF-8：Windows 管道默认 GBK，遇到 •/©/数学符号会直接抛 UnicodeEncodeError。
+  const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
   if (configured === '') {
     // 随包解释器不会自动找 vendor/site-packages；用 PYTHONPATH 指过去。
     const sitePackages = bundledRapidOcrSitePackages()
@@ -463,7 +464,8 @@ export async function runRapidOcr(file, timeoutMs, options = {}) {
   }
   const script = rapidOcrScriptPath()
   if (!fs.existsSync(script)) throw new Error('缺少内置 rapidocr_ocr.py')
-  const env = { ...process.env }
+  // 强制 UTF-8：Windows 管道默认 GBK，遇到 •/©/数学符号会直接抛 UnicodeEncodeError。
+  const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
   if (configured === '') {
     // 随包解释器不会自动找 vendor/site-packages；用 PYTHONPATH 指过去。
     const sitePackages = bundledRapidOcrSitePackages()

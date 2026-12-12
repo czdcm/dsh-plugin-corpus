@@ -14,6 +14,15 @@ import json
 import sys
 
 
+def configure_stdio():
+    """Windows 管道默认 GBK；OCR 文本可能含 ©、𝜙 等符号，统一按 UTF-8 输出。"""
+    for stream, errors in ((sys.stdout, "replace"), (sys.stderr, "backslashreplace")):
+        try:
+            stream.reconfigure(encoding="utf-8", errors=errors)
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def ocr_image(engine, cv2, np, image_path):
     # 不要用 cv2.imread：Windows 上遇到中文/非 ASCII 路径会读失败。
     with open(image_path, "rb") as handle:
@@ -54,6 +63,7 @@ def collect_from_manifest(path):
 
 
 def main():
+    configure_stdio()
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", required=True)
     args = parser.parse_args()

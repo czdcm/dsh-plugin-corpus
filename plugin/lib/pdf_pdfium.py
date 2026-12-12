@@ -19,6 +19,30 @@ WORD_CHAR = re.compile(r"[A-Za-z]")
 CJK_CHAR = re.compile(r"[\u4e00-\u9fff]")
 
 
+def configure_stdio():
+    """Windows 管道默认 GBK；把 stdout/stderr 固定为 UTF-8，避免 •、©、数学符号炸掉。"""
+    for stream, errors in ((sys.stdout, "replace"), (sys.stderr, "backslashreplace")):
+        try:
+            stream.reconfigure(encoding="utf-8", errors=errors)
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+def write_json(payload):
+    """优先写 UTF-8 字节，绕开文本层编码；兜底用 ensure_ascii 保证任何 stdout 都能写。"""
+    text = json.dumps(payload, ensure_ascii=False)
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is not None:
+        try:
+            buffer.write(text.encode("utf-8") + b"\n")
+            buffer.flush()
+            return
+        except Exception:  # noqa: BLE001
+            pass
+    sys.stdout.write(json.dumps(payload, ensure_ascii=True) + "\n")
+    sys.stdout.flush()
+
+
 def normalize_text(text):
     return str(text).replace("\r\n", "\n").replace("\r", "\n")
 
@@ -95,6 +119,7 @@ def open_document(pdfium, path):
 
 
 def main():
+    configure_stdio()
     parser = argparse.ArgumentParser()
     parser.add_argument("--path", required=True)
     parser.add_argument("--pages", default="")
@@ -135,10 +160,10 @@ def main():
                 "text": text,
                 "chars": len(text.strip()),
             })
-        print(json.dumps({
+        write_json({
             "pageCount": page_count,
             "pages": pages,
-        }, ensure_ascii=False))
+        })
     finally:
         document.close()
     return 0

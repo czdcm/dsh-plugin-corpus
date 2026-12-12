@@ -497,6 +497,7 @@ export async function extractDocument(file, options = {}) {
     let ocrError = null
     let ocrFailures = 0
     let textEngine = 'none'
+    let pdfiumError = null
 
     // 第一层：PDFium（随包 pypdfium2）按页提取文字层。
     if (canPdfium) {
@@ -506,11 +507,11 @@ export async function extractDocument(file, options = {}) {
         pageCount = Number(parsed.pageCount) || textPages.length
         textEngine = 'pdfium'
       } catch (error) {
-        warnings.push(`PDFium 文字层提取失败：${error instanceof Error ? error.message : String(error)}`)
+        pdfiumError = error instanceof Error ? error.message : String(error)
+        warnings.push(`PDFium 文字层提取失败（${canOcr ? '已转整本 OCR' : 'OCR 不可用'}）：${pdfiumError}`)
       }
-    }
-    if (textEngine === 'none') {
-      warnings.push('插件内没有可用的 PDFium 运行时（vendor/rapidocr/python + pypdfium2）；PDF 文字层无法提取，改为整本 OCR')
+    } else {
+      warnings.push(`插件内没有可用的 PDFium 运行时（vendor/rapidocr/python + pypdfium2）；PDF 文字层无法提取，改为整本 OCR${canOcr ? '' : '（当前没有可用 OCR，导入会失败）'}`)
     }
 
     // 第二层：逐页质量闸门；缺文字层/乱码的页交给 OCR。
@@ -612,13 +613,14 @@ export async function extractDocument(file, options = {}) {
         ? `（共 ${pageCount} 页：文字层 ${merged.textPages} 页、OCR ${merged.ocrPages} 页、不可读 ${merged.weakPages + merged.emptyPages} 页）`
         : ''
       const ocrNote = ocrError !== null ? `；OCR 错误：${ocrError}` : ''
-      throw new Error(`PDF 没有可读文字层，且 OCR 不可用或结果不可读${detail}${ocrNote}；请检查 PDF 是否为扫描件/加密件（文字层引擎：${textEngine}）`)
+      const pdfiumNote = pdfiumError !== null ? `；PDFium 错误：${pdfiumError}` : ''
+      throw new Error(`PDF 没有可读文字层，且 OCR 不可用或结果不可读${detail}${ocrNote}${pdfiumNote}；请检查 PDF 是否为扫描件/加密件（文字层引擎：${textEngine}）`)
     }
     const quality = pdfTextQuality(text)
     meta = {
       ...meta,
       pdfQuality: quality,
-      pdfText: { engine: textEngine },
+      pdfText: { engine: textEngine, ...(pdfiumError ? { pdfiumError } : {}) },
       pdfPages: {
         total: pageCount,
         text: merged.textPages,
