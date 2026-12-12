@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { readZip, rewriteZip, writeZip } from '../plugin/lib/zip.js'
 import { extractDocument, slimOfficeFile } from '../plugin/lib/extract.js'
@@ -117,6 +118,21 @@ try {
       assert.ok(!/[\u4e00-\u9fff] [\u4e00-\u9fff]/u.test(doc.text), 'CJK 之间不应插入空格')
       assert.ok(doc.text.includes('120 100 80 60'), '数字与单位不应被拆开')
       ok('PDFium 文字层可提取 CJK（随包 pypdfium2）')
+    }
+  }
+
+  // 4c. PDFium 子进程 stdout 编码：JSON 直接按 UTF-8 字节写，•/©/数学符号不触发 GBK。
+  {
+    const py = path.join(HERE, '..', 'plugin', 'vendor', 'rapidocr', 'python', 'python.exe')
+    if (!fs.existsSync(py)) {
+      console.log('  SKIP PDFium stdout 编码（随包 Python 缺失）')
+    } else {
+      const lib = path.join(HERE, '..', 'plugin', 'lib')
+      const code = `import sys; sys.path.insert(0, ${JSON.stringify(lib)}); import pdf_pdfium; pdf_pdfium.write_json({"text": "• © 𝜙"})`
+      const output = execFileSync(py, ['-c', code], { encoding: 'utf8' })
+      const parsed = JSON.parse(output)
+      assert.equal(parsed.text, '• © 𝜙', 'PDFium JSON 应保留 •/©/数学符号')
+      ok('PDFium stdout：UTF-8 字节输出，GBK 环境不炸')
     }
   }
 
