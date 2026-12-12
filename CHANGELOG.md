@@ -2,6 +2,17 @@
 
 本文件记录 `dsh-plugin-corpus` 的对外版本变化。
 
+## 1.7.1 — 2026-12-12
+
+### PDFium 子进程编码修复
+
+- 修复 Windows 管道下 Python stdout 默认 GBK 时，含 `•`、`©` 或数学符号的 PDF 文字层提取抛出 `UnicodeEncodeError`、子进程退出码 1，进而被误判为“整本 OCR”的问题。
+- `pdf_pdfium.py` 启动时把 stdout/stderr 固定为 UTF-8；JSON 改为直接写 UTF-8 字节，写入失败时回退 `ensure_ascii=True`，不再依赖控制台编码。
+- `rapidocr_ocr.py` 同样固定 stdout/stderr 为 UTF-8，避免 OCR 文本中的符号触发同类错误。
+- `pdf.js` 给 PDFium 与 RapidOCR 的 Python 子进程统一设置 `PYTHONIOENCODING=utf-8`、`PYTHONUTF8=1`。
+- `extract.js` 区分“PDFium 运行时缺失”和“PDFium 提取失败”：只有前者才提示缺少运行时；后者提示带原始错误。`meta.pdfText.pdfiumError` 记录失败原因，最终错误也会附带 PDFium 细节。
+- 验证：6 份含 `•`/`©`/数学符号的 PDF 全部退出 0、页数正确；对照组行为不变；新增 PDFium stdout 编码回归测试。
+
 ## 1.7.0 — 2026-11-28
 
 ### PDF 文字层改用随包 PDFium（1.7.0）
