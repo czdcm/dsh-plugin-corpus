@@ -97,7 +97,7 @@ dsh-plugin-corpus/
 │     ├─ jobs.js            ★ 重建任务管理（worker_threads + 锁）
 │     ├─ reindex-worker.js  worker 入口：调用 engine.reindex 并通过 postMessage 报进度
 │     ├─ lock.js            跨进程锁（.corpus/index/.lock）
-│     ├─ acl-path.js        ACL 路径解析：全局默认 + profile 可选覆盖
+│     ├─ acl-path.js        ACL 作用域模式（shared/independent）与路径解析
 │     ├─ access.js          ACL 判定：deny > grants > default；workspace/session；会话链继承；过期
 │     ├─ policy.js          策略文件读写、校验、备份
 │     ├─ autogrant.js       新建集合的最小自动授权 + 审计（.corpus/audit）
@@ -287,7 +287,7 @@ meta(key TEXT PRIMARY KEY, value TEXT)
 
 ### 5.3 ACL
 
-`~/.dsh/corpus-access.json`（全局默认）+ `~/.dsh/profiles/<profile>/corpus-access.json`（当前 profile 可选覆盖，存在时替换而非合并）：
+两种模式（全局开关 `~/.dsh/corpus-acl-mode.json`，默认 shared）：共享 `~/.dsh/corpus-access.json`；独立 `~/.dsh/profiles/<profile>/corpus-access.json`。
 
 - `default: deny`
 - `grants[]`：workspace/session + paths/glob + 可选 `expiresAt`；`workspace: "*"` 是全局访问（对所有工作区/会话生效）
@@ -320,7 +320,7 @@ meta(key TEXT PRIMARY KEY, value TEXT)
 12. `CorpusPage` 的 state 与 `loadOverview`
 13. `ImportSection`
 14. `CorpusGallery`（文件列表、折叠、行删除）
-15. `CorpusRootSettings`、权限面板
+15. `CorpusRootSettings`、`AclModeSettings`、权限面板
 16. 最后看测试：`tests/test-plugin-mount.mjs`、`test-client-bundle.mjs`
 
 > 不要一开始通读 `client.js`（3000+ 行）。先看 `index.js` 和 `panel.js`，知道数据从哪来，再看 UI 怎么消费。
@@ -381,7 +381,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1
 
 - 插件部署：`%USERPROFILE%\.dsh\plugins\dsh-plugin-corpus`
 - 语料根：`%USERPROFILE%\.dsh\corpus`（可在面板设置/迁移）
-- 权限：`%USERPROFILE%\.dsh\corpus-access.json`（全局默认）+ `%USERPROFILE%\.dsh\profiles\<profile>\corpus-access.json`（profile 覆盖，可选）
+- 权限：共享 `%USERPROFILE%\.dsh\corpus-access.json`；独立 `%USERPROFILE%\.dsh\profiles\<profile>\corpus-access.json`（模式由 `%USERPROFILE%\.dsh\corpus-acl-mode.json` 控制）
 - 根目录状态：`%USERPROFILE%\.dsh\corpus-root.json`（设置后才有）
 - 插件配置：DSH profile 的 `~/.dsh/profiles/desktop` 下
 
