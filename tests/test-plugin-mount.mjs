@@ -282,7 +282,7 @@ try {
   const auto = await call('corpus_import', { path: 'docs/imported.md', collection: 'gamma' })
   assert(auto.ok === true && auto.autoGranted === true && auto.autoGrant !== null, '新建集合应自动授权：' + JSON.stringify(auto))
   assert(Array.isArray(auto.autoGrant.rule.paths) && auto.autoGrant.rule.paths[0] === 'gamma', '自动授权只针对 gamma')
-  const policyAfter = JSON.parse(fs.readFileSync(path.join(home, 'corpus-access.json'), 'utf8'))
+  const policyAfter = JSON.parse(fs.readFileSync(path.join(temp, 'profile', 'corpus-access.json'), 'utf8'))
   assert(policyAfter.grants.some((rule) => Array.isArray(rule.paths) && rule.paths.includes('gamma')), 'ACL 应写入 gamma grant')
   await waitIdle()
   ok('corpus_import 新建集合自动授权（仅该集合，可审计）')
