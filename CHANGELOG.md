@@ -4,13 +4,16 @@
 
 ## 1.7.2 — 2026-12-18
 
-### ACL：全局默认 + profile 可选覆盖
+### ACL 作用域改为显式开关（shared / independent）
 
-- 读取优先级：当前 profile 的 `<DSH_HOME>/profiles/<profile>/corpus-access.json`（存在时为准，**替换而非合并**）→ 全局默认 `<DSH_HOME>/corpus-access.json`。全局 workspace 授权不会隐式泄漏进已有 profile 覆盖的 profile。
-- profile 标识只取宿主传入的 `profileContext.dir`，不靠猜测路径；没有 profileContext 的旧宿主/测试按全局 ACL 处理。
-- 面板保存、自动授权等写操作 copy-on-write 到当前 profile 覆盖文件，不修改全局默认；无 profileContext 时写全局。
-- 无 profile 覆盖时回退全局，不自动复制或归档全局文件；面板显示当前策略来源（profile 覆盖 / 全局默认 / 未配置）与实际生效的 ACL 文件。
-- 新增 `lib/acl-path.js` 与 `tests/test-acl-profile.mjs`，覆盖回退、替换不合并、copy-on-write、自动授权和备份隔离。
+- 新增全局模式文件 `<DSH_HOME>/corpus-acl-mode.json`，默认 `shared`；`shared` 下所有 profile 读写同一份 `<DSH_HOME>/corpus-access.json`，任意 profile 修改后其他 profile 立即同步。
+- `independent` 下每个 profile 只读写自己的 `<DSH_HOME>/profiles/<profile>/corpus-access.json`，不回落全局、不合并、互不影响。
+- 语料库主页面新增「ACL 共享模式」开关，并在面板显示当前策略来源与生效文件。
+- 切换语义：共享 → 独立时检测本机所有 profile，把当前共享 ACL 复制到每个 profile（覆盖并备份旧文件），然后删除共享 ACL；独立 → 共享时必须指定 `sourceProfile`，把它的 ACL 复制为共享 ACL，删除其他 profile 的独立 ACL 文件（来源 profile 文件保留），旧共享文件先备份。
+- 新增 `GET/POST /api/dsh-plugin-corpus/acl-mode`；`/policy`、`corpus_access` 返回 `mode`、`accessFile`、`source`。
+- 新增 `lib/acl-path.js` 与 `tests/test-acl-profile.mjs`；更新路由计数测试；全量本地验收通过。
+- 修复 `publish.yml` 仍校验已移除的 `vendor/pdftotext` 导致 npm 发布失败的问题：改为校验 `pypdfium2_raw/pdfium.dll`。
+- 移除 1.7.2 早期草案中的「profile 文件存在即自动覆盖 + 无覆盖回退全局」隐式切换逻辑。
 
 ## 1.7.1 — 2026-12-12
 
