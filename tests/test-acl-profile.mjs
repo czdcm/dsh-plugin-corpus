@@ -1,20 +1,26 @@
 /**
- * ACL 全局默认 + profile 覆盖（替换，不合并）的验收测试。
+ * ACL 作用域开关验收测试（shared / independent）。
  *
  * 覆盖：
- *   · resolveAclPaths：profile 标识只取宿主传入的 profileContext.dir；
- *   · 没有 profile ACL 时回退全局 ACL；有 profile ACL 时以 profile 为准（不合并全局）；
- *   · 写操作 copy-on-write 到当前 profile，不修改全局；无 profileContext 时写全局；
- *   · 自动授权：基于当前有效策略追加，并落到 profile 覆盖文件；
- *   · 备份落在各自的 profile 目录；不存在自动复制旧共享文件的迁移副作用。
+ *   · 默认 shared：所有 profile 读写同一份全局 ACL；
+ *   · shared → independent：检测所有 profile，复制共享 ACL 到每个 profile（覆盖并备份），删除共享 ACL；
+ *   · independent：各 profile 独立读写，不回落全局；
+ *   · independent → shared：必须指定 sourceProfile；复制其 ACL 为共享 ACL，删除其他 profile 的 ACL 文件；
+ *   · 切换回来后再切独立：用共享 ACL 覆盖所有 profile；模式文件缺失/损坏按 shared。
  */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { aclReadTarget, profileContextOf, resolveAclPaths } from '../plugin/lib/acl-path.js'
+import {
+  aclModeFile,
+  aclReadTarget,
+  listProfiles,
+  readAclMode,
+  resolveAclPaths,
+  switchAclMode,
+} from '../plugin/lib/acl-path.js'
 import { authorize } from '../plugin/lib/access.js'
-import { grantNewCollection } from '../plugin/lib/autogrant.js'
 import { policySummary, savePolicy } from '../plugin/lib/policy.js'
 
 let pass = 0
@@ -22,103 +28,97 @@ const ok = (label) => { pass++; console.log('  PASS ' + label) }
 const makeCtx = (dir) => ({ get: (name) => name === 'profileContext' ? { dir, name: path.basename(dir) } : undefined })
 const subject = { workspace: 'C:/W', session: 's' }
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'corpus-acl-profile-'))
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'corpus-acl-mode-'))
 try {
   const home = path.join(tmp, 'home')
   const profiles = path.join(home, 'profiles')
   const desktop = path.join(profiles, 'desktop')
   const other = path.join(profiles, 'other')
-  const auto = path.join(profiles, 'auto')
-  const root = path.join(tmp, 'corpus')
-  for (const dir of [desktop, other, auto]) {
+  for (const dir of [desktop, other]) {
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, 'package.json'), '{}')
   }
   const globalFile = path.join(home, 'corpus-access.json')
-  const globalPolicy = {
-    version: 1,
-    default: 'deny',
-    grants: [{ workspace: '*', paths: ['alpha'] }],
-    deny: [],
-  }
-  fs.writeFileSync(globalFile, JSON.stringify(globalPolicy, null, 2) + '\n')
+  const writeGlobal = (paths) => fs.writeFileSync(globalFile, JSON.stringify({
+    version: 1, default: 'deny', grants: [{ workspace: '*', paths }], deny: [],
+  }, null, 2) + '\n')
+  writeGlobal(['alpha'])
 
-  // 1. 路径解析：只认宿主传入的 profileContext.dir
-  assert.deepEqual(profileContextOf(makeCtx(desktop)), { dir: desktop, name: 'desktop' })
-  assert.equal(profileContextOf({ get: () => undefined }), null)
-  const pathsDesktop = resolveAclPaths(makeCtx(desktop), home)
-  assert.equal(pathsDesktop.profileFile, path.join(desktop, 'corpus-access.json'))
-  assert.equal(pathsDesktop.globalFile, globalFile)
-  const pathsNoProfile = resolveAclPaths({ get: () => undefined }, home)
-  assert.equal(pathsNoProfile.profileFile, null)
-  assert.equal(pathsNoProfile.globalFile, globalFile)
-  ok('路径：profile 覆盖路径来自 profileContext.dir，缺失时只有全局文件')
+  const aclDesktop = resolveAclPaths(makeCtx(desktop), home)
+  const aclOther = resolveAclPaths(makeCtx(other), home)
 
-  // 2. 没有 profile ACL → 回退全局；不产生迁移副作用
-  assert.equal(authorize(pathsDesktop, subject, ['alpha']).allow('alpha'), true, '无 profile ACL 时应走全局默认')
-  assert.equal(fs.existsSync(path.join(desktop, 'corpus-access.json')), false, '只读不应自动创建 profile 覆盖')
-  assert.equal(fs.existsSync(globalFile), true, '全局文件不应被归档/删除')
-  const fallback = policySummary(pathsDesktop)
-  assert.equal(fallback.source, 'global', '摘要应标明当前来自全局')
-  assert.equal(fallback.accessFile, globalFile, '摘要 accessFile 应为实际生效的全局文件')
-  ok('回退：无 profile ACL 时读取全局默认，不迁移、不创建覆盖文件')
+  // 1. 默认 shared
+  assert.equal(readAclMode(home), 'shared')
+  assert.equal(policySummary(aclDesktop).mode, 'shared')
+  assert.equal(policySummary(aclDesktop).source, 'shared')
+  assert.equal(policySummary(aclDesktop).accessFile, globalFile)
+  assert.equal(authorize(aclDesktop, subject, ['alpha']).allow('alpha'), true)
+  assert.equal(authorize(aclOther, subject, ['alpha']).allow('alpha'), true)
+  assert(listProfiles(home, desktop).map((p) => p.name).includes('other'))
+  ok('默认 shared：所有 profile 读同一份全局 ACL')
 
-  // 3. 有 profile ACL → 替换而非合并（全局 alpha 不应泄漏进覆盖）
-  const desktopOverride = {
-    version: 1,
-    default: 'deny',
-    grants: [{ workspace: 'C:/W', paths: ['beta'] }],
-    deny: [],
-  }
-  fs.writeFileSync(path.join(desktop, 'corpus-access.json'), JSON.stringify(desktopOverride, null, 2) + '\n')
-  const scopeDesktop = authorize(pathsDesktop, subject, ['alpha', 'beta'])
-  assert.equal(scopeDesktop.allow('beta'), true, 'profile 覆盖应生效')
-  assert.equal(scopeDesktop.allow('alpha'), false, 'profile 覆盖时不应合并全局 grant')
-  const profileSummary = policySummary(pathsDesktop)
-  assert.equal(profileSummary.source, 'profile')
-  assert.equal(profileSummary.accessFile, path.join(desktop, 'corpus-access.json'))
-  assert.equal(JSON.parse(fs.readFileSync(globalFile, 'utf8')).grants[0].paths[0], 'alpha', '全局文件不应被 profile 覆盖改动')
-  ok('覆盖：profile ACL 替换全局（不合并），全局文件保持不变')
+  // 2. shared 写同步
+  savePolicy(aclOther, { default: 'deny', grants: [{ workspace: '*', paths: ['shared-edit'] }], deny: [] })
+  assert.equal(authorize(aclDesktop, subject, ['shared-edit']).allow('shared-edit'), true)
+  ok('shared 写同步：一个 profile 修改全局，另一个立即生效')
 
-  // 4. 写操作 copy-on-write：没有覆盖时写 profile，不碰全局
-  const pathsOther = resolveAclPaths(makeCtx(other), home)
-  const savedOther = savePolicy(pathsOther, { default: 'deny', grants: [{ workspace: 'C:/W', paths: ['gamma'] }], deny: [] })
-  assert.equal(savedOther.source, 'profile', '有 profileContext 时写 profile 覆盖')
-  assert.equal(savedOther.accessFile, path.join(other, 'corpus-access.json'))
-  assert.equal(JSON.parse(fs.readFileSync(globalFile, 'utf8')).grants[0].paths[0], 'alpha', '全局文件不应被写入')
-  assert.equal(authorize(pathsOther, subject, ['alpha', 'gamma']).allow('gamma'), true)
-  assert.equal(authorize(pathsOther, subject, ['alpha', 'gamma']).allow('alpha'), false, '写覆盖后按覆盖文件判定')
-  ok('写：copy-on-write 到当前 profile，全局默认不受影响')
+  // 3. shared → independent：所有 profile 被共享 ACL 覆盖，共享 ACL 被删除
+  writeGlobal(['alpha'])
+  fs.writeFileSync(path.join(desktop, 'corpus-access.json'), JSON.stringify({ version: 1, default: 'deny', grants: [{ workspace: '*', paths: ['desktop-old'] }], deny: [] }))
+  const toIndependent = switchAclMode({ dshHome: home, profileDir: other, mode: 'independent' })
+  assert.equal(toIndependent.changed, true)
+  assert.equal(readAclMode(home), 'independent')
+  assert.equal(fs.existsSync(globalFile), false, '切换独立后共享 ACL 应删除')
+  assert.equal(fs.existsSync(path.join(desktop, 'corpus-access.json')), true)
+  assert.equal(fs.existsSync(path.join(other, 'corpus-access.json')), true)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(desktop, 'corpus-access.json'), 'utf8')).grants[0].paths[0], 'alpha', 'desktop 旧独立文件应被共享 ACL 覆盖')
+  assert.equal(JSON.parse(fs.readFileSync(path.join(other, 'corpus-access.json'), 'utf8')).grants[0].paths[0], 'alpha')
+  assert.equal(toIndependent.backups.length >= 1, true, '被覆盖/删除的文件应有备份')
+  assert.equal(authorize(aclDesktop, subject, ['alpha']).allow('alpha'), true)
+  assert.equal(authorize(aclDesktop, subject, ['desktop-old']).allow('desktop-old'), false)
+  ok('shared→independent：所有 profile 被共享 ACL 覆盖，共享 ACL 删除并备份')
 
-  // 5. 自动授权基于当前有效策略，追加到 profile 覆盖
-  const pathsAuto = resolveAclPaths(makeCtx(auto), home)
-  const granted = grantNewCollection({ acl: pathsAuto, root, subject, collection: 'autoCol', tool: 'test' })
-  assert.equal(granted.accessFile, path.join(auto, 'corpus-access.json'))
-  const autoPolicy = JSON.parse(fs.readFileSync(path.join(auto, 'corpus-access.json'), 'utf8'))
-  const autoPaths = autoPolicy.grants.flatMap((rule) => rule.paths || [])
-  assert(autoPaths.includes('alpha'), '自动授权应保留当前有效策略里的全局 alpha')
-  assert(autoPaths.includes('autoCol'), '自动授权应追加 autoCol')
-  assert.equal(JSON.parse(fs.readFileSync(globalFile, 'utf8')).grants[0].paths[0], 'alpha', '自动授权不应改全局')
-  ok('自动授权：复制当前有效策略到 profile 覆盖，再追加新集合 grant')
+  // 4. independent 隔离
+  savePolicy(aclDesktop, { default: 'deny', grants: [{ workspace: '*', paths: ['desktop-edit'] }], deny: [] })
+  savePolicy(aclOther, { default: 'deny', grants: [{ workspace: '*', paths: ['other-edit'] }], deny: [] })
+  assert.equal(authorize(aclDesktop, subject, ['desktop-edit']).allow('desktop-edit'), true)
+  assert.equal(authorize(aclDesktop, subject, ['other-edit']).allow('other-edit'), false)
+  assert.equal(authorize(aclOther, subject, ['other-edit']).allow('other-edit'), true)
+  assert.equal(authorize(aclOther, subject, ['desktop-edit']).allow('desktop-edit'), false)
+  ok('independent 写隔离：互不影响')
 
-  // 6. 备份按 profile 隔离
-  savePolicy(pathsDesktop, { default: 'deny', grants: [{ workspace: 'C:/W', paths: ['beta', 'beta2'] }], deny: [] })
-  assert.equal(fs.existsSync(path.join(desktop, 'backups')), true, 'desktop 第二次保存应有 backups/')
-  assert.equal(fs.existsSync(path.join(other, 'backups')), false, 'other 没有第二次保存，不应出现备份')
-  ok('备份：写入 profile 覆盖时备份落在该 profile 的 backups/ 下')
+  // 5. independent → shared 必须指定 sourceProfile
+  assert.throws(() => switchAclMode({ dshHome: home, profileDir: desktop, mode: 'shared' }), /sourceProfile/)
+  assert.equal(readAclMode(home), 'independent', '缺少 sourceProfile 时模式不应改变')
+  assert.equal(fs.existsSync(globalFile), false)
+  ok('independent→shared：未指定 sourceProfile 时拒绝，模式不变')
 
-  // 7. 无 profileContext（旧宿主/测试）写全局
-  const savedLegacy = savePolicy(home, { default: 'deny', grants: [{ workspace: 'C:/W', paths: ['legacy'] }], deny: [] })
-  assert.equal(savedLegacy.source, 'global')
-  assert.equal(savedLegacy.accessFile, globalFile)
-  assert.equal(JSON.parse(fs.readFileSync(globalFile, 'utf8')).grants[0].paths[0], 'legacy')
-  ok('兼容：无 profileContext 时仍读写全局 ACL')
+  // 6. 指定 desktop 作为共享 ACL；删除 other 的独立 ACL
+  const toShared = switchAclMode({ dshHome: home, profileDir: desktop, mode: 'shared', sourceProfile: 'desktop' })
+  assert.equal(toShared.changed, true)
+  assert.equal(toShared.sourceProfile, 'desktop')
+  assert.equal(readAclMode(home), 'shared')
+  assert.equal(JSON.parse(fs.readFileSync(globalFile, 'utf8')).grants[0].paths[0], 'desktop-edit')
+  assert.equal(fs.existsSync(path.join(other, 'corpus-access.json')), false, '其他 profile 的独立 ACL 应删除')
+  assert.equal(fs.existsSync(path.join(desktop, 'corpus-access.json')), true, '被选中的 profile 文件保留')
+  assert.equal(authorize(aclOther, subject, ['desktop-edit']).allow('desktop-edit'), true)
+  assert.equal(authorize(aclOther, subject, ['other-edit']).allow('other-edit'), false)
+  ok('independent→shared：指定 profile 提升为共享 ACL，删除其他 profile ACL')
 
-  // 8. aclReadTarget 的 source 判定
-  assert.equal(aclReadTarget(pathsDesktop).source, 'profile')
-  assert.equal(aclReadTarget(pathsOther).source, 'profile')
-  assert.equal(aclReadTarget(pathsNoProfile).source, 'global')
-  ok('读取目标：有覆盖用 profile，无覆盖用 global')
+  // 7. 再切独立：共享 ACL 覆盖所有 profile，共享文件删除
+  const again = switchAclMode({ dshHome: home, profileDir: other, mode: 'independent' })
+  assert.equal(again.changed, true)
+  assert.equal(fs.existsSync(globalFile), false)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(other, 'corpus-access.json'), 'utf8')).grants[0].paths[0], 'desktop-edit')
+  assert.equal(authorize(aclDesktop, subject, ['desktop-edit']).allow('desktop-edit'), true)
+  ok('shared→independent 再次切换：共享 ACL 覆盖所有 profile')
+
+  // 8. 模式文件与非法值
+  assert.equal(fs.existsSync(aclModeFile(home)), true)
+  fs.writeFileSync(aclModeFile(home), '{ broken')
+  assert.equal(readAclMode(home), 'shared', '模式文件损坏按 shared')
+  assert.throws(() => switchAclMode({ dshHome: home, profileDir: desktop, mode: 'nope' }), /未知 ACL 模式/)
+  ok('模式文件：缺失/损坏按 shared；非法模式拒绝')
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true })
 }
