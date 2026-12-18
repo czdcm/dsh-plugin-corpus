@@ -97,7 +97,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\deploy.ps1
 
 ### 权限
 
-默认拒绝。ACL 读取优先级：当前 profile 的覆盖文件 `%USERPROFILE%\.dsh\profiles\<profile>\corpus-access.json`（存在时为准，替换而非合并）→ 全局默认 `%USERPROFILE%\.dsh\corpus-access.json`。面板保存与自动授权写当前 profile 的覆盖文件（copy-on-write），不修改全局；无 profileContext 时写全局。
+默认拒绝。ACL 有全局共享开关（默认**共享**）：共享模式下所有 profile 读写同一份 `%USERPROFILE%\.dsh\corpus-access.json`，任意 profile 修改后其他 profile 立即同步；独立模式下每个 profile 读写自己的 `%USERPROFILE%\.dsh\profiles\<profile>\corpus-access.json`，互不影响。在面板「语料库 → ACL 共享模式」切换。
+
+- 共享 → 独立：检测本机所有 profile，把当前共享 ACL 复制到每个 profile，然后删除共享 ACL；
+- 独立 → 共享：要求选择一个 profile 的 ACL 作为共享 ACL，再删除其他 profile 的独立 ACL 文件（来源 profile 文件保留）。
 
 - 按 `workspace` 或 `session` 授权，`paths` 支持集合名、目录前缀和 glob；
 - 显式 `deny` 优先于 `grants`，过期授权自动忽略；
