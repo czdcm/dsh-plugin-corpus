@@ -223,13 +223,14 @@ function listGallery(root, collectionFilter = '', limit = 60) {
 /**
  * 构造面板路由表。
  * @param root - 语料根。
- * @param dshHome - DSH_HOME（策略文件所在处）。
+ * @param dshHome - DSH_HOME（语料根迁移状态所在处）。
+ * @param aclDir - ACL 路径对象（resolveAclPaths 的返回值）或全局目录字符串。
  * @param jobs - createJobRunner 的返回值。
  * @param sessionLookup - (id) => { id, workspace } | null；index.js 用 ctx.sessions 实现。
  * @param ingest - createIngestManager 的返回值。
  * @returns [{kind:'exact', path, handler}]
  */
-export function createPanelRoutes({ root, dshHome, jobs, sessionLookup, ingest }) {
+export function createPanelRoutes({ root, dshHome, jobs, sessionLookup, ingest, aclDir = dshHome }) {
   // v1.4.2：面板每 1–2 秒轮询一次，重复扫描整个语料根没有必要。
   // 1.5 秒 TTL 足以让「导入后立刻刷新」看到变化，同时把轮询成本压到接近 0。
   const cachedCollections = memoTtl(() => collectionStatus(root), 1500)
@@ -260,7 +261,7 @@ export function createPanelRoutes({ root, dshHome, jobs, sessionLookup, ingest }
         root,
         stats: sumStats(collections),
         collections,
-        policy: policySummary(dshHome),
+        policy: policySummary(aclDir),
       })
     }),
   })
@@ -295,7 +296,7 @@ export function createPanelRoutes({ root, dshHome, jobs, sessionLookup, ingest }
         : all
       const workspace = typeof body.workspace === 'string' && body.workspace.trim() !== '' ? body.workspace : ''
       if (workspace !== '') {
-        const auth = authorize(dshHome, { workspace, session: '' }, all)
+        const auth = authorize(aclDir, { workspace, session: '' }, all)
         const allowed = new Set(auth.allowedCollections)
         names = names.filter((name) => allowed.has(name))
       }
@@ -365,7 +366,7 @@ export function createPanelRoutes({ root, dshHome, jobs, sessionLookup, ingest }
         ? looked.workspace
         : fallbackWorkspace
       const names = collectionNames(root)
-      const auth = authorize(dshHome, {
+      const auth = authorize(aclDir, {
         workspace,
         session: sessionId,
         sessions: looked && Array.isArray(looked.sessions) ? looked.sessions : [],
@@ -377,7 +378,7 @@ export function createPanelRoutes({ root, dshHome, jobs, sessionLookup, ingest }
         workspaceKey: normalize(workspace),
         effectiveCollections: auth.allowedCollections,
         collections: collectionChoices(root),
-        policy: policySummary(dshHome),
+        policy: policySummary(aclDir),
       })
     }),
   })
@@ -757,7 +758,7 @@ export function createPanelRoutes({ root, dshHome, jobs, sessionLookup, ingest }
     path: `${PANEL_PREFIX}/policy`,
     handler: guarded(async (req, res) => {
       if (req.method === 'GET') {
-        sendJson(res, 200, { ok: true, ...policySummary(dshHome) })
+        sendJson(res, 200, { ok: true, ...policySummary(aclDir) })
         return
       }
       if (req.method !== 'POST') { sendJson(res, 405, { ok: false, error: 'method not allowed' }); return }
@@ -766,10 +767,10 @@ export function createPanelRoutes({ root, dshHome, jobs, sessionLookup, ingest }
         ? body.policy
         : body
       try {
-        const saved = savePolicy(dshHome, input)
+        const saved = savePolicy(aclDir, input)
         sendJson(res, 200, {
           ok: true,
-          policy: policySummary(dshHome),
+          policy: policySummary(aclDir),
           accessFile: saved.accessFile,
           backup: saved.backup,
         })

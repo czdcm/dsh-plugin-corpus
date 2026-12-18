@@ -27,7 +27,8 @@ function auditPath(root) {
  * 判定是否可以对某集合自动授权。
  * @returns {{ok: true, subject: object} | {ok: false, reason: string}}
  */
-export function canAutoGrant({ dshHome, root, subject, collection }) {
+export function canAutoGrant({ acl, aclDir, dshHome, root, subject, collection }) {
+  const target = acl || aclDir || dshHome
   const name = String(collection || '').trim()
   if (!isValidCollectionName(name)) return { ok: false, reason: collectionNameError(name) }
   let collectionDir = null
@@ -35,7 +36,7 @@ export function canAutoGrant({ dshHome, root, subject, collection }) {
   if (fs.existsSync(collectionDir)) {
     return { ok: false, reason: '集合已存在，需在「语料权限」里人工授权' }
   }
-  const read = readPolicySafe(dshHome)
+  const read = readPolicySafe(target)
   if (read.error !== null) return { ok: false, reason: `策略文件损坏：${read.error}` }
   const policy = read.policy
   if (policy !== null) {
@@ -53,9 +54,10 @@ export function canAutoGrant({ dshHome, root, subject, collection }) {
  * 给「调用者 + 目标集合」补一条最小 grant，并写审计。
  * @returns {{rule: object, backup: string|null, accessFile: string, auditFile: string, auditError: string|null}}
  */
-export function grantNewCollection({ dshHome, root, subject, collection, tool }) {
+export function grantNewCollection({ acl, aclDir, dshHome, root, subject, collection, tool }) {
+  const target = acl || aclDir || dshHome
   const name = String(collection || '').trim()
-  const read = readPolicySafe(dshHome)
+  const read = readPolicySafe(target)
   const base = read.policy !== null
     ? JSON.parse(JSON.stringify(read.policy))
     : { version: 1, default: 'deny', grants: [], deny: [] }
@@ -76,7 +78,7 @@ export function grantNewCollection({ dshHome, root, subject, collection, tool })
   base.grants.push(rule)
   // 先过一遍校验，避免把坏规则写进策略文件（保存前 savePolicy 还会再校验一次）。
   normalizePolicy(base)
-  const saved = savePolicy(dshHome, base)
+  const saved = savePolicy(target, base)
 
   const auditFile = auditPath(root)
   let auditError = null

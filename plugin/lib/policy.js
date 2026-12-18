@@ -1,7 +1,8 @@
 /**
  * dsh-plugin-corpus — 访问策略的读写与校验（v1.2）。
  *
- * 策略文件仍然是 <DSH_HOME>/corpus-access.json；这里只负责：
+ * 策略文件：<profileDir>/corpus-access.json（profile 覆盖，可选）或
+ * <DSH_HOME>/corpus-access.json（全局默认）；读取时 profile 覆盖优先，替换而非合并。这里只负责：
  *   · 读（容忍不存在/损坏）；
  *   · 校验并规范化（workspace/session 二选一、paths、expiresAt、上限）；
  *   · 保存前备份旧文件，再临时文件 + rename 覆盖；
@@ -11,7 +12,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { ACCESS_FILE } from './access.js'
+import { aclReadTarget, aclWriteTarget } from './acl-path.js'
 
 export const POLICY_VERSION = 1
 const MAX_RULES = 100
@@ -193,20 +194,22 @@ export function normalizePolicy(input) {
 }
 
 /** 读策略文件；不存在/损坏都不抛错，由调用方决定怎么提示。 */
-export function readPolicy(dshHome) {
-  const accessFile = path.join(dshHome, ACCESS_FILE)
+export function readPolicy(aclDir) {
+  const target = aclReadTarget(aclDir)
+  const accessFile = target.file
   let stat = null
   try { stat = fs.statSync(accessFile) } catch { /* 不存在 */ }
   if (stat === null) {
-    return { accessFile, exists: false, policy: null, error: null, mtimeMs: null }
+    return { accessFile, source: target.source, exists: false, policy: null, error: null, mtimeMs: null }
   }
   try {
     const policy = JSON.parse(fs.readFileSync(accessFile, 'utf8'))
     if (!isPlainObject(policy)) throw new Error('策略文件顶层不是对象')
-    return { accessFile, exists: true, policy, error: null, mtimeMs: stat.mtimeMs }
+    return { accessFile, source: target.source, exists: true, policy, error: null, mtimeMs: stat.mtimeMs }
   } catch (error) {
     return {
       accessFile,
+      source: target.source,
       exists: true,
       policy: null,
       error: error instanceof Error ? error.message : String(error),
@@ -216,11 +219,16 @@ export function readPolicy(dshHome) {
 }
 
 /** 面板用的策略摘要；损坏时保留 error 让 UI 显示，而不是伪装成空策略。 */
-export function policySummary(dshHome) {
-  const read = readPolicy(dshHome)
+export function policySummary(aclDir) {
+  const read = readPolicy(aclDir)
+  const paths = aclReadTarget(aclDir)
   const policy = read.policy || {}
   return {
     accessFile: read.accessFile,
+    source: read.source,
+    profileName: paths.profileName || '',
+    profileFile: paths.profileFile,
+    globalFile: paths.globalFile,
     exists: read.exists,
     default: policy.default === 'allow' ? 'allow' : 'deny',
     grants: Array.isArray(policy.grants) ? policy.grants : [],
@@ -238,14 +246,15 @@ function backupStamp() {
  * 校验并保存策略；保存前备份旧文件，用临时文件 + rename 覆盖。
  * @throws PolicyValidationError
  */
-export function savePolicy(dshHome, input) {
+export function savePolicy(aclDir, input) {
   const { policy } = normalizePolicy(input)
-  const accessFile = path.join(dshHome, ACCESS_FILE)
+  const target = aclWriteTarget(aclDir)
+  const accessFile = target.file
   fs.mkdirSync(path.dirname(accessFile), { recursive: true })
 
   let backup = null
   if (fs.existsSync(accessFile)) {
-    const backupDir = path.join(dshHome, 'backups')
+    const backupDir = path.join(target.dir, 'backups')
     fs.mkdirSync(backupDir, { recursive: true })
     backup = path.join(backupDir, `corpus-access-${backupStamp()}.json`)
     fs.copyFileSync(accessFile, backup)
@@ -266,5 +275,5 @@ export function savePolicy(dshHome, input) {
       throw retryError
     }
   }
-  return { policy, accessFile, backup }
+  return { policy, accessFile, backup, source: target.source }
 }

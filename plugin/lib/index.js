@@ -4,7 +4,8 @@
  * · 内容：<CORPUS_ROOT>/<collection>/…，整个根目录可打包搬走；
  * · 索引：<CORPUS_ROOT>/.corpus/index/<collection>.sqlite，按集合分片、可重建；
  *         重建在 worker 里跑，跨进程用 .corpus/index/.lock 仲裁；
- * · 权限：<DSH_HOME>/corpus-access.json，按工作区/会话授权到目录、glob 或单个文件；
+ * · 权限：<DSH_HOME>/profiles/<profile>/corpus-access.json（profile 覆盖，可选）；
+ *         无覆盖时回退 <DSH_HOME>/corpus-access.json（全局默认）；有覆盖时替换而非合并；
  * · 提示词：每轮只列出本会话有权限的集合与文档，并给出“何时该检索”的约定；
  * · 面板：/api/dsh-plugin-corpus/*，给 Web GUI 的语料库页用（搜索/预览/重建/策略）。
  */
@@ -12,7 +13,8 @@ import os from 'node:os'
 import path from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { authorize, ACCESS_FILE, normalize } from './access.js'
+import { authorize, normalize } from './access.js'
+import { aclReadTarget, resolveAclPaths } from './acl-path.js'
 import { canAutoGrant, grantNewCollection } from './autogrant.js'
 import {
   collectionNames as engineCollections,
@@ -115,6 +117,7 @@ function subjectOf(ctx, agent) {
 
 export function apply(ctx, config) {
   const dshHome = dshHomeOf(ctx)
+  const acl = resolveAclPaths(ctx, dshHome)
   const root = expandRoot(config.corpusRoot, dshHome)
   const promptOrder = Number(config.promptOrder) || 9000
   const maxPromptFiles = Number(config.maxPromptFiles) || 0
@@ -135,7 +138,7 @@ export function apply(ctx, config) {
   const collections = () => engineCollections(root)
   const scopeOf = (agent) => {
     const subject = subjectOf(ctx, agent)
-    const auth = authorize(dshHome, subject, collections())
+    const auth = authorize(acl, subject, collections())
     return { subject, allow: auth.allow, names: auth.allowedCollections, policy: auth.policy }
   }
 
@@ -145,10 +148,10 @@ export function apply(ctx, config) {
    */
   const ensureCollectionWrite = (scope, collection, tool) => {
     if (scope.allow(collection)) return { ok: true, autoGranted: false }
-    const check = canAutoGrant({ dshHome, root, subject: scope.subject, collection })
+    const check = canAutoGrant({ acl, root, subject: scope.subject, collection })
     if (!check.ok) return { ok: false, reason: check.reason }
     try {
-      const granted = grantNewCollection({ dshHome, root, subject: scope.subject, collection, tool })
+      const granted = grantNewCollection({ acl, root, subject: scope.subject, collection, tool })
       return { ok: true, autoGranted: true, ...granted }
     } catch (error) {
       return { ok: false, reason: error instanceof Error ? error.message : String(error) }
@@ -741,10 +744,14 @@ export function apply(ctx, config) {
     async execute(_args, exec) {
       const scope = scopeOf(exec && exec.agent)
       const policy = scope.policy
+      const aclTarget = aclReadTarget(acl)
       return reply({
         ok: true,
         root,
-        accessFile: path.join(dshHome, ACCESS_FILE),
+        accessFile: aclTarget.file,
+        accessSource: aclTarget.source,
+        profileFile: acl.profileFile,
+        globalFile: acl.globalFile,
         policy: policy === null ? '未配置（默认只允许本工作区的 corpus/）' : { default: policy.default || 'deny' },
         workspace: normalize(scope.subject.workspace),
         session: scope.subject.session,
@@ -821,7 +828,7 @@ export function apply(ctx, config) {
           order: promptOrder,
           text: ({ agent }) => promptText(agent),
         }), 'corpus: prompt context')
-        log(ctx, 'info', `语料根 ${root}；策略 ${path.join(dshHome, ACCESS_FILE)}`)
+        log(ctx, 'info', `语料根 ${root}；策略 ${aclReadTarget(acl).file}（${aclReadTarget(acl).source}）`)
       } catch (error) {
         log(ctx, 'warn', `提示词接入失败: ${error instanceof Error ? error.message : String(error)}`)
       }
@@ -832,7 +839,7 @@ export function apply(ctx, config) {
   if (typeof ctx.inject === 'function') {
     ctx.inject(['webServer'], (webCtx) => {
       try {
-        const routes = createPanelRoutes({ root, dshHome, jobs, sessionLookup, ingest })
+        const routes = createPanelRoutes({ root, dshHome, aclDir: acl, jobs, sessionLookup, ingest })
         for (const route of routes) {
           webCtx.effect(() => webCtx.webServer.register(route), `corpus: ${route.path}`)
         }

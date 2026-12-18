@@ -9,7 +9,7 @@ dsh-plugin-corpus 是 **DeepSeek Harness (DSH)** 的文件语料库插件。
 - **模型只读 `processed/`**：插件不再保存源文件；
 - **一切访问先过 ACL**：按工作区/会话/路径授权，默认拒绝。
 
-当前版本：**1.7.1**。
+当前版本：**1.7.2**。
 
 模型操作指南（给模型看）：[`MODEL_GUIDE.md`](MODEL_GUIDE.md)。
 
@@ -167,11 +167,16 @@ OfficeCLI 是 Apache-2.0；PDFium 是 BSD-3-Clause，pypdfium2 是 Apache-2.0，
 
 ## 5. 访问控制（ACL）
 
-策略文件默认位置：
+策略文件按读取优先级：
 
 ```
-%USERPROFILE%\.dsh\corpus-access.json
+1. %USERPROFILE%\.dsh\profiles\<profile>\corpus-access.json   # 当前 profile 覆盖（可选）
+2. %USERPROFILE%\.dsh\corpus-access.json                      # 全局默认（回退）
 ```
+
+- 有 profile 覆盖时**以它为准，替换而非合并**；全局的 workspace 授权不会隐式泄漏进该 profile。
+- 面板保存、自动授权等写操作落在当前 profile 的覆盖文件（copy-on-write），不修改全局默认；无 profileContext 的宿主/测试写全局。
+- 没有 profile 覆盖时回退全局 ACL；不会自动复制或归档全局文件。
 
 结构示例：
 

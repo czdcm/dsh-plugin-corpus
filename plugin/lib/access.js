@@ -2,7 +2,8 @@
  * dsh-plugin-corpus — 访问管理。
  *
  * 语料放在全 DSH 共用的根目录里（可随身搬走），但“谁能看哪一块”是机器本地的策略，
- * 单独存在 <DSH_HOME>/corpus-access.json。
+ * 单独存在 <profileDir>/corpus-access.json（profile 覆盖，可选）或
+ * <DSH_HOME>/corpus-access.json（全局默认）。有 profile 文件时以它为准，替换而非合并。
  *
  * 规则：
  *   · 主体：workspace（会话工作区，绝对路径）或 session（具体会话 id）；
@@ -12,6 +13,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { aclReadTarget } from './acl-path.js'
 
 export const ACCESS_FILE = 'corpus-access.json'
 
@@ -106,8 +108,8 @@ function ruleApplies(rule, subject) {
 }
 
 /** 读取策略文件；不存在时返回 null。 */
-export function loadAccess(dshHome) {
-  const file = path.join(dshHome, ACCESS_FILE)
+export function loadAccess(aclDir) {
+  const file = aclReadTarget(aclDir).file
   if (!fs.existsSync(file)) return null
   try {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -123,8 +125,8 @@ export function loadAccess(dshHome) {
  * 自动授权必须能分辨这两者：损坏时宁可拒绝，也不能覆盖用户策略。
  * @returns {{policy: object|null, error: string|null}}
  */
-export function readPolicySafe(dshHome) {
-  const file = path.join(dshHome, ACCESS_FILE)
+export function readPolicySafe(aclDir) {
+  const file = aclReadTarget(aclDir).file
   if (!fs.existsSync(file)) return { policy: null, error: null }
   try {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -171,12 +173,12 @@ export function policyAllowsTarget(policy, subject, relPath) {
 
 /**
  * 为一次调用建立判定器。
- * @param dshHome - DSH 主目录（策略文件所在处）。
+ * @param aclDir - ACL 路径对象（resolveAclPaths 的返回值）；旧调用可传目录字符串（按全局处理）。
  * @param subject - { workspace, session }。
  * @returns { allow(relPath): boolean, allowedCollections(names): string[], policy: object }
  */
-export function authorize(dshHome, subject, collectionNames = []) {
-  const policy = loadAccess(dshHome)
+export function authorize(aclDir, subject, collectionNames = []) {
+  const policy = loadAccess(aclDir)
   const target = {
     workspace: normalize(subject.workspace),
     session: subject.session || '',

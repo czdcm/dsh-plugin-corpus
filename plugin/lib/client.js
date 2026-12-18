@@ -228,7 +228,11 @@
           permValidationFailed: '策略校验失败：',
           permCollections: '集合快捷填入',
           permAccessFile: '策略文件',
-          permBackupHint: '保存前会自动把旧策略备份到 DSH 目录的 backups/ 下。',
+          permPolicySource: '策略来源',
+          permSourceProfile: '当前 profile 覆盖',
+          permSourceGlobal: '全局默认（未覆盖）',
+          permSourceNone: '未配置',
+          permBackupHint: '保存前会自动把旧策略备份到当前 profile 目录的 backups/ 下。',
           permEffectHint: '工具下一次调用生效，提示词最多 15 秒更新。',
           permBusy: '保存中…',
           // ---- v1.3 右栏「语料导入」 ----
@@ -502,7 +506,11 @@
           permValidationFailed: 'Policy validation failed:',
           permCollections: 'Quick fill',
           permAccessFile: 'Policy file',
-          permBackupHint: 'The previous policy is backed up under DSH_HOME/backups/ before saving.',
+          permPolicySource: 'Policy source',
+          permSourceProfile: 'Current profile override',
+          permSourceGlobal: 'Global default (no override)',
+          permSourceNone: 'Not configured',
+          permBackupHint: 'The previous policy is backed up under the current profile directory (backups/) before saving.',
           permEffectHint: 'Changes apply to the next tool call; the prompt refreshes within 15 seconds.',
           permBusy: 'Saving…',
           importTitle: 'Import corpus',
@@ -2325,6 +2333,10 @@
         const otherGrants = grantRules.filter((rule) => !(rule && rule.workspace === '*'))
         const currentDefault = policy && policy.default === 'allow' ? 'allow' : 'deny'
         const accessFile = policy && typeof policy.accessFile === 'string' ? policy.accessFile : ''
+        const policySource = policy && typeof policy.source === 'string' ? policy.source : ''
+        const policySourceText = policySource === 'profile'
+          ? t.permSourceProfile
+          : (policySource === 'global' && policy && policy.exists ? t.permSourceGlobal : t.permSourceNone)
 
         /** 读当前 policy → 改 → POST；成功后用返回 policy 更新并重拉 /access。 */
         const writePolicy = (mutator, successText, clearDraft) => {
@@ -2636,6 +2648,7 @@
             workspaceSection,
             globalSection,
             otherSection,
+            h('p', { style: PERM_FOOT }, t.permPolicySource + ': ' + policySourceText),
             h('p', { style: PERM_FOOT }, t.permAccessFile + ': ' + (accessFile || '—')),
             h('p', { style: PERM_FOOT }, t.permBackupHint),
             h('p', { style: PERM_FOOT }, t.permEffectHint),
