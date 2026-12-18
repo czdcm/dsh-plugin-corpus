@@ -2,6 +2,16 @@
 
 本文件记录 `dsh-plugin-corpus` 的对外版本变化。
 
+## 1.7.2 — 2026-12-18
+
+### ACL：全局默认 + profile 可选覆盖
+
+- 读取优先级：当前 profile 的 `<DSH_HOME>/profiles/<profile>/corpus-access.json`（存在时为准，**替换而非合并**）→ 全局默认 `<DSH_HOME>/corpus-access.json`。全局 workspace 授权不会隐式泄漏进已有 profile 覆盖的 profile。
+- profile 标识只取宿主传入的 `profileContext.dir`，不靠猜测路径；没有 profileContext 的旧宿主/测试按全局 ACL 处理。
+- 面板保存、自动授权等写操作 copy-on-write 到当前 profile 覆盖文件，不修改全局默认；无 profileContext 时写全局。
+- 无 profile 覆盖时回退全局，不自动复制或归档全局文件；面板显示当前策略来源（profile 覆盖 / 全局默认 / 未配置）与实际生效的 ACL 文件。
+- 新增 `lib/acl-path.js` 与 `tests/test-acl-profile.mjs`，覆盖回退、替换不合并、copy-on-write、自动授权和备份隔离。
+
 ## 1.7.1 — 2026-12-12
 
 ### PDFium 子进程编码修复
