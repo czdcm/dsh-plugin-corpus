@@ -1,6 +1,6 @@
 # 权限策略模板
 
-`corpus-access.example.json` 是 `%USERPROFILE%\.dsh\corpus-access.json` 的脱敏模板，复制后按本机路径修改。该文件包含本机绝对路径，不要提交到仓库。
+`corpus-access.example.json` 是 ACL 文件的脱敏模板。默认放 `%USERPROFILE%\.dsh\corpus-access.json`（全局默认），或复制为 `%USERPROFILE%\.dsh\profiles\<profile>\corpus-access.json` 作为该 profile 的覆盖（存在时替换全局，不合并）。该文件包含本机绝对路径，不要提交到仓库。
 
 | 字段 | 作用 |
 |---|---|
