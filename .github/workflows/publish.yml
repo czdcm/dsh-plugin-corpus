@@ -1,5 +1,5 @@
 # 发布流程：GitHub Release 发布后触发；也可在 Actions 里手动指定已有 tag。
-# 步骤：从 Release 资产解出 vendor，校验 officecli / pdftotext / rapidocr，再 npm publish。
+# 步骤：从 Release 资产解出 vendor，校验 officecli / PDFium / rapidocr，再 npm publish。
 name: Publish npm package
 
 on:
@@ -60,13 +60,13 @@ jobs:
                   archive.extract(info, 'release')
           PY
           test -f release/dsh-plugin-corpus/vendor/officecli/officecli.exe
-          test -f release/dsh-plugin-corpus/vendor/pdftotext/pdftotext.exe
           test -f release/dsh-plugin-corpus/vendor/rapidocr/python/python.exe
+          test -f release/dsh-plugin-corpus/vendor/rapidocr/site-packages/pypdfium2_raw/pdfium.dll
           rm -rf plugin/vendor
           cp -R release/dsh-plugin-corpus/vendor plugin/vendor
           test -f plugin/vendor/officecli/officecli.exe
-          test -f plugin/vendor/pdftotext/pdftotext.exe
           test -f plugin/vendor/rapidocr/python/python.exe
+          test -f plugin/vendor/rapidocr/site-packages/pypdfium2_raw/pdfium.dll
 
       - name: Publish to npm
         working-directory: plugin
