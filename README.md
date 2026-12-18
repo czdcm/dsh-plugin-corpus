@@ -2,7 +2,7 @@
 
 DeepSeek Harness（DSH）的本地语料库插件。它把本机文档放进一个可整体搬迁的目录，按集合建 SQLite 索引，向模型提供检索、按行读取和导入工具，并在 DSH 面板中提供导入、浏览、权限管理与根目录迁移。
 
-当前版本 **1.7.1**。这是 DSH 插件，不是独立应用；宿主代码只在 DSH 进程启动时加载，安装或升级后必须**完全退出并重启 DSH**。
+当前版本 **1.7.2**。这是 DSH 插件，不是独立应用；宿主代码只在 DSH 进程启动时加载，安装或升级后必须**完全退出并重启 DSH**。
 
 ## 适用环境
 
@@ -97,7 +97,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\deploy.ps1
 
 ### 权限
 
-默认拒绝。策略文件：`%USERPROFILE%\.dsh\corpus-access.json`。
+默认拒绝。ACL 读取优先级：当前 profile 的覆盖文件 `%USERPROFILE%\.dsh\profiles\<profile>\corpus-access.json`（存在时为准，替换而非合并）→ 全局默认 `%USERPROFILE%\.dsh\corpus-access.json`。面板保存与自动授权写当前 profile 的覆盖文件（copy-on-write），不修改全局；无 profileContext 时写全局。
 
 - 按 `workspace` 或 `session` 授权，`paths` 支持集合名、目录前缀和 glob；
 - 显式 `deny` 优先于 `grants`，过期授权自动忽略；
