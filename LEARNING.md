@@ -97,6 +97,7 @@ dsh-plugin-corpus/
 │     ├─ jobs.js            ★ 重建任务管理（worker_threads + 锁）
 │     ├─ reindex-worker.js  worker 入口：调用 engine.reindex 并通过 postMessage 报进度
 │     ├─ lock.js            跨进程锁（.corpus/index/.lock）
+│     ├─ acl-path.js        ACL 路径解析：全局默认 + profile 可选覆盖
 │     ├─ access.js          ACL 判定：deny > grants > default；workspace/session；会话链继承；过期
 │     ├─ policy.js          策略文件读写、校验、备份
 │     ├─ autogrant.js       新建集合的最小自动授权 + 审计（.corpus/audit）
@@ -286,7 +287,7 @@ meta(key TEXT PRIMARY KEY, value TEXT)
 
 ### 5.3 ACL
 
-`~/.dsh/corpus-access.json`：
+`~/.dsh/corpus-access.json`（全局默认）+ `~/.dsh/profiles/<profile>/corpus-access.json`（当前 profile 可选覆盖，存在时替换而非合并）：
 
 - `default: deny`
 - `grants[]`：workspace/session + paths/glob + 可选 `expiresAt`；`workspace: "*"` 是全局访问（对所有工作区/会话生效）
@@ -380,7 +381,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-plugin.ps1
 
 - 插件部署：`%USERPROFILE%\.dsh\plugins\dsh-plugin-corpus`
 - 语料根：`%USERPROFILE%\.dsh\corpus`（可在面板设置/迁移）
-- 权限：`%USERPROFILE%\.dsh\corpus-access.json`
+- 权限：`%USERPROFILE%\.dsh\corpus-access.json`（全局默认）+ `%USERPROFILE%\.dsh\profiles\<profile>\corpus-access.json`（profile 覆盖，可选）
 - 根目录状态：`%USERPROFILE%\.dsh\corpus-root.json`（设置后才有）
 - 插件配置：DSH profile 的 `~/.dsh/profiles/desktop` 下
 
