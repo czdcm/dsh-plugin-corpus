@@ -2,8 +2,8 @@
  * dsh-plugin-corpus — 访问管理。
  *
  * 语料放在全 DSH 共用的根目录里（可随身搬走），但“谁能看哪一块”是机器本地的策略，
- * 单独存在 <profileDir>/corpus-access.json（profile 覆盖，可选）或
- * <DSH_HOME>/corpus-access.json（全局默认）。有 profile 文件时以它为准，替换而非合并。
+ * 由 <DSH_HOME>/corpus-acl-mode.json 选择：shared 用 <DSH_HOME>/corpus-access.json，
+ * independent 用 <profileDir>/corpus-access.json；两种模式互不混合。
  *
  * 规则：
  *   · 主体：workspace（会话工作区，绝对路径）或 session（具体会话 id）；
@@ -12,10 +12,7 @@
  *   · 缺省：文件里的 default（缺省 deny）；策略文件不存在时，允许各工作区自己的 corpus/。
  */
 import fs from 'node:fs'
-import path from 'node:path'
 import { aclReadTarget } from './acl-path.js'
-
-export const ACCESS_FILE = 'corpus-access.json'
 
 /** Windows 上路径大小写不敏感；统一成正斜杠、小写、去尾斜杠。 */
 export function normalize(value) {

@@ -4,8 +4,7 @@
  * · 内容：<CORPUS_ROOT>/<collection>/…，整个根目录可打包搬走；
  * · 索引：<CORPUS_ROOT>/.corpus/index/<collection>.sqlite，按集合分片、可重建；
  *         重建在 worker 里跑，跨进程用 .corpus/index/.lock 仲裁；
- * · 权限：<DSH_HOME>/profiles/<profile>/corpus-access.json（profile 覆盖，可选）；
- *         无覆盖时回退 <DSH_HOME>/corpus-access.json（全局默认）；有覆盖时替换而非合并；
+ * · 权限：<DSH_HOME>/corpus-acl-mode.json 选 shared（全局一份）或 independent（每个 profile 一份）；
  * · 提示词：每轮只列出本会话有权限的集合与文档，并给出“何时该检索”的约定；
  * · 面板：/api/dsh-plugin-corpus/*，给 Web GUI 的语料库页用（搜索/预览/重建/策略）。
  */

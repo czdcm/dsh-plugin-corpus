@@ -14,6 +14,7 @@
  *     ACL 视角与编辑策略。
  */
 import { authorize, normalize } from './access.js'
+import { aclStatus, listProfiles, normalizeAclPaths, switchAclMode } from './acl-path.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
@@ -748,6 +749,34 @@ export function createPanelRoutes({ root, dshHome, jobs, sessionLookup, ingest, 
         sendJson(res, 200, { ok: true, path: resolved.rel, mode })
       } catch (error) {
         sendJson(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) })
+      }
+    }),
+  })
+
+  // ACL 作用域模式：共享（默认） / 完全独立。切换时由 acl-path 处理文件复制。
+  routes.push({
+    kind: 'exact',
+    path: `${PANEL_PREFIX}/acl-mode`,
+    handler: guarded(async (req, res) => {
+      if (req.method === 'GET') {
+        const paths = normalizeAclPaths(aclDir)
+        const profiles = listProfiles(paths.dshHome, paths.profileDir).map((profile) => ({
+          ...profile,
+          hasAcl: fs.existsSync(path.join(profile.dir, 'corpus-access.json')),
+        }))
+        sendJson(res, 200, { ok: true, ...aclStatus(aclDir), profiles, policy: policySummary(aclDir) })
+        return
+      }
+      if (req.method !== 'POST') { sendJson(res, 405, { ok: false, error: 'method not allowed' }); return }
+      const body = await readJson(req)
+      const mode = String(body && body.mode ? body.mode : '').trim()
+      const sourceProfile = String(body && body.sourceProfile ? body.sourceProfile : '').trim()
+      try {
+        const paths = normalizeAclPaths(aclDir)
+        const switched = switchAclMode({ dshHome: paths.dshHome, profileDir: paths.profileDir, mode, sourceProfile })
+        sendJson(res, 200, { ok: true, ...switched, ...aclStatus(aclDir), policy: policySummary(aclDir) })
+      } catch (error) {
+        sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) })
       }
     }),
   })

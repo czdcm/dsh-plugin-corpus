@@ -26,7 +26,7 @@ dsh-plugin-corpus 是 **DeepSeek Harness (DSH)** 的文件语料库插件。
 | `lib/pdf_pdfium.py` | 随包 PDFium（pypdfium2）文字层提取 |
 | `lib/office.js` | Office ZIP + XML 的纯 JS 回退解析 |
 | `lib/engine.js`、`jobs.js` | 索引、检索与后台重建 |
-| `lib/access.js`、`policy.js`、`autogrant.js` | ACL 判定、策略读写与新建集合自动授权 |
+| `lib/acl-path.js`、`access.js`、`policy.js`、`autogrant.js` | ACL 模式/路径、判定、策略读写与新建集合自动授权 |
 | `vendor/` | OfficeCLI、PDFium（pypdfium2）、RapidOCR 运行时（只在 Release 包中） |
 
 ## 1. 安装与启用
@@ -167,16 +167,19 @@ OfficeCLI 是 Apache-2.0；PDFium 是 BSD-3-Clause，pypdfium2 是 Apache-2.0，
 
 ## 5. 访问控制（ACL）
 
-策略文件按读取优先级：
+ACL 有全局开关（`%USERPROFILE%\.dsh\corpus-acl-mode.json`，默认 `shared`）：
 
 ```
-1. %USERPROFILE%\.dsh\profiles\<profile>\corpus-access.json   # 当前 profile 覆盖（可选）
-2. %USERPROFILE%\.dsh\corpus-access.json                      # 全局默认（回退）
+shared       所有 profile 读写同一份 %USERPROFILE%\.dsh\corpus-access.json
+independent  每个 profile 读写自己的 %USERPROFILE%\.dsh\profiles\<profile>\corpus-access.json
 ```
 
-- 有 profile 覆盖时**以它为准，替换而非合并**；全局的 workspace 授权不会隐式泄漏进该 profile。
-- 面板保存、自动授权等写操作落在当前 profile 的覆盖文件（copy-on-write），不修改全局默认；无 profileContext 的宿主/测试写全局。
-- 没有 profile 覆盖时回退全局 ACL；不会自动复制或归档全局文件。
+- **共享（默认）**：任意 profile 修改同一份文件，其他 profile 立即同步。
+- **独立**：每个 profile 只读自己的文件，不回落全局、不合并；互不影响。
+- 面板「语料库 → ACL 共享模式」切换：
+  - 共享 → 独立：检测本机所有 profile，把当前共享 ACL 复制到每个 profile（覆盖旧文件并备份），然后删除共享 ACL；
+  - 独立 → 共享：要求选择一个 profile 的 ACL 作为共享 ACL，复制它为全局 ACL，删除其他 profile 的独立 ACL 文件（来源 profile 文件保留，旧共享文件先备份到 `%USERPROFILE%\.dsh\backups\`）。
+- profile 标识只取宿主传入的 `profileContext.dir`；没有 profileContext 的宿主/测试按共享模式处理。
 
 结构示例：
 

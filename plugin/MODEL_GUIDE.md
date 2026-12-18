@@ -261,7 +261,7 @@
 1. 确认没有运行中的 reindex/ingest（`corpus_status`）；
 2. 把 `<root>/<旧名>/` 重命名为 `<root>/<新名>/`；
 3. 清理旧索引文件 `<root>/.corpus/index/<旧名>.sqlite`（含 `-wal/-shm`；不清理也不会被使用，只是占空间）；
-4. 更新 ACL：当前 profile 覆盖文件 `~/.dsh/profiles/<profile>/corpus-access.json`（无覆盖时回退 `~/.dsh/corpus-access.json`）里所有引用旧集合名的 `grants/deny.paths` 改成新名（**这是用户配置，改前确认；优先让用户在右侧栏「语料权限」里改**）；
+4. 更新 ACL：当前模式生效的 ACL 文件（共享：`~/.dsh/corpus-access.json`；独立：`~/.dsh/profiles/<profile>/corpus-access.json`）里所有引用旧集合名的 `grants/deny.paths` 改成新名（**这是用户配置，改前确认；优先让用户在右侧栏「语料权限」里改**）；
 5. `corpus_reindex`（新集合）；
 6. 验证：`corpus_list` / `corpus_search` 用新集合名能命中。
 
@@ -390,7 +390,7 @@
 ## 8. 安全与禁忌
 
 - **不要**直接读写 `.corpus/`（索引、大纲、回收站、临时目录）；只有 §5.3–5.5 的文件系统操作例外，且需用户确认。
-- **不要**修改 ACL（当前 profile 覆盖文件 `~/.dsh/profiles/<profile>/corpus-access.json` 或全局 `~/.dsh/corpus-access.json`）；权限只能由用户在面板改。**唯一例外**是新建集合时插件自动补的最小授权（§5.6），由工具完成，模型不得手改该文件。
+- **不要**修改 ACL（共享：`~/.dsh/corpus-access.json`；独立：`~/.dsh/profiles/<profile>/corpus-access.json`）；权限只能由用户在面板改。**唯一例外**是新建集合时插件自动补的最小授权（§5.6），由工具完成，模型不得手改该文件。
 - **不要**在用户没确认时删除集合、覆盖文件、批量移动。
 - **不要**用 `corpus_read` 读非语料路径（源码、系统文件）；它不是通用文件浏览器。
 - **不要**在正文里引用没读过的内容；语料内容以 `corpus_read` 结果为准。

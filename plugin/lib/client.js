@@ -73,6 +73,7 @@
         reindex: '/api/dsh-plugin-corpus/reindex',
         status: '/api/dsh-plugin-corpus/status',
         policy: '/api/dsh-plugin-corpus/policy',
+        aclMode: '/api/dsh-plugin-corpus/acl-mode',
         access: '/api/dsh-plugin-corpus/access',
         importTargets: '/api/dsh-plugin-corpus/import/targets',
         importStart: '/api/dsh-plugin-corpus/import',
@@ -229,10 +230,25 @@
           permCollections: '集合快捷填入',
           permAccessFile: '策略文件',
           permPolicySource: '策略来源',
-          permSourceProfile: '当前 profile 覆盖',
-          permSourceGlobal: '全局默认（未覆盖）',
+          permSourceProfile: '当前 profile 独立 ACL',
+          permSourceGlobal: '共享全局 ACL',
           permSourceNone: '未配置',
-          permBackupHint: '保存前会自动把旧策略备份到当前 profile 目录的 backups/ 下。',
+          permBackupHint: '保存前会自动把旧策略备份到当前生效 ACL 所在目录的 backups/ 下。',
+          aclModeTitle: 'ACL 共享模式',
+          aclModeDesc: '控制多个 profile 是否共用同一份权限。',
+          aclModeSharedLabel: '共享（默认）',
+          aclModeIndependentLabel: '完全独立',
+          aclModeSharedHint: '所有 profile 读写同一份 ACL，任意 profile 修改后其他 profile 立即同步。',
+          aclModeIndependentHint: '每个 profile 使用自己的 corpus-access.json，互不影响；切换时会检测本机所有 profile，复制当前共享 ACL 到每个 profile 并删除共享 ACL。',
+          aclModeChooseProfile: '选择要提升为共享 ACL 的 profile',
+          aclModeSourceHint: '将使用该 profile 的 ACL 作为共享 ACL，并删除其他 profile 的独立 ACL 文件（来源 profile 的文件保留）。',
+          aclModeSwitchShared: '切换为共享',
+          aclModeCancel: '取消',
+          aclModeProfileRequired: '请选择来源 profile。',
+          aclModeNoProfileAcl: '（无 ACL 文件）',
+          aclModeSwitchedShared: '已切换为共享 ACL。',
+          aclModeSwitchedIndependent: '已切换为独立 ACL：已复制到所有 profile 并删除共享 ACL。',
+          aclModeFailed: '切换失败：',
           permEffectHint: '工具下一次调用生效，提示词最多 15 秒更新。',
           permBusy: '保存中…',
           // ---- v1.3 右栏「语料导入」 ----
@@ -507,10 +523,25 @@
           permCollections: 'Quick fill',
           permAccessFile: 'Policy file',
           permPolicySource: 'Policy source',
-          permSourceProfile: 'Current profile override',
-          permSourceGlobal: 'Global default (no override)',
+          permSourceProfile: 'Current profile (independent)',
+          permSourceGlobal: 'Shared global ACL',
           permSourceNone: 'Not configured',
-          permBackupHint: 'The previous policy is backed up under the current profile directory (backups/) before saving.',
+          permBackupHint: 'The previous policy is backed up under the active ACL directory (backups/) before saving.',
+          aclModeTitle: 'ACL sharing mode',
+          aclModeDesc: 'Controls whether profiles share one ACL or keep independent ones.',
+          aclModeSharedLabel: 'Shared (default)',
+          aclModeIndependentLabel: 'Independent',
+          aclModeSharedHint: 'All profiles read and write the same ACL; a change in one profile is immediately visible to the others.',
+          aclModeIndependentHint: 'Each profile uses its own corpus-access.json. Switching scans all local profiles, copies the current shared ACL to each profile, and removes the shared ACL.',
+          aclModeChooseProfile: 'Choose the profile whose ACL becomes shared',
+          aclModeSourceHint: 'Its ACL becomes the shared ACL; independent ACL files of other profiles are deleted (the source profile file is kept).',
+          aclModeSwitchShared: 'Switch to shared',
+          aclModeCancel: 'Cancel',
+          aclModeProfileRequired: 'Choose a source profile.',
+          aclModeNoProfileAcl: '(no ACL file)',
+          aclModeSwitchedShared: 'Switched to shared ACL.',
+          aclModeSwitchedIndependent: 'Switched to independent ACL: copied to all profiles and removed the shared ACL.',
+          aclModeFailed: 'Switch failed: ',
           permEffectHint: 'Changes apply to the next tool call; the prompt refreshes within 15 seconds.',
           permBusy: 'Saving…',
           importTitle: 'Import corpus',
@@ -1298,6 +1329,106 @@
           currentLine,
           buttons,
           form,
+          note !== null ? h('p', { role: 'status', style: STATUS(note.ok) }, note.text) : null,
+        )
+      }
+
+      /** ACL 作用域开关：共享（默认） / 完全独立。 */
+      function AclModeSettings(props) {
+        const t = copy()
+        const [busy, setBusy] = React.useState(false)
+        const [note, setNote] = React.useState(null)
+        const [pendingShared, setPendingShared] = React.useState(false)
+        const [profiles, setProfiles] = React.useState([])
+        const [sourceProfile, setSourceProfile] = React.useState('')
+        const policy = props && props.policy && typeof props.policy === 'object' ? props.policy : null
+        const mode = policy && policy.mode === 'independent' ? 'independent' : 'shared'
+        const independent = mode === 'independent'
+
+        const postMode = (body, successText) => {
+          if (busy) return
+          setBusy(true)
+          setNote(null)
+          postJson(API.aclMode, body).then(() => {
+            setBusy(false)
+            setPendingShared(false)
+            setNote({ ok: true, text: successText })
+            if (props && typeof props.onChanged === 'function') props.onChanged()
+          }).catch((error) => {
+            setBusy(false)
+            setNote({ ok: false, text: t.aclModeFailed + errorText(error) })
+          })
+        }
+
+        const changeIndependent = (next) => {
+          if (busy || next === mode) return
+          if (next === 'independent') {
+            postMode({ mode: 'independent' }, t.aclModeSwitchedIndependent)
+            return
+          }
+          // 独立 → 共享：需要用户指定哪一个 profile 的 ACL 作为共享 ACL。
+          setPendingShared(true)
+          setNote(null)
+          setBusy(true)
+          getJson(API.aclMode).then((body) => {
+            const list = body && Array.isArray(body.profiles) ? body.profiles : []
+            setProfiles(list)
+            const current = list.find((item) => item.name === (policy && policy.profileName))
+            const firstWithAcl = list.find((item) => item.hasAcl === true)
+            setSourceProfile((current && current.hasAcl ? current : firstWithAcl || list[0])?.name || '')
+            setBusy(false)
+          }).catch((error) => {
+            setBusy(false)
+            setNote({ ok: false, text: t.aclModeFailed + errorText(error) })
+          })
+        }
+
+        const confirmShared = () => {
+          if (busy) return
+          if (sourceProfile === '') {
+            setNote({ ok: false, text: t.aclModeProfileRequired })
+            return
+          }
+          postMode({ mode: 'shared', sourceProfile }, t.aclModeSwitchedShared)
+        }
+
+        return h('section', { style: SECTION },
+          h('h2', { style: H2 }, t.aclModeTitle),
+          h('p', { style: { ...SMALL, marginBottom: '8px' } }, t.aclModeDesc),
+          h('label', {
+            style: { display: 'flex', alignItems: 'center', gap: '10px', cursor: busy ? 'default' : 'pointer', marginBottom: '8px' },
+          },
+          h('input', {
+            type: 'checkbox',
+            checked: independent,
+            disabled: busy,
+            'aria-label': t.aclModeIndependentLabel,
+            onChange: (event) => changeIndependent(event && event.target && event.target.checked ? 'independent' : 'shared'),
+          }),
+          h('span', { style: { fontSize: '13px', fontWeight: 600 } }, independent ? t.aclModeIndependentLabel : t.aclModeSharedLabel),
+          ),
+          h('p', { style: { ...SMALL, marginBottom: '6px' } }, independent ? t.aclModeIndependentHint : t.aclModeSharedHint),
+          pendingShared
+            ? h('div', { style: { marginTop: '8px', padding: '10px', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-2)' } },
+                h('div', { style: PERM_LABEL }, t.aclModeChooseProfile),
+                h('select', {
+                  value: sourceProfile,
+                  disabled: busy,
+                  style: { ...INPUT, width: '100%', boxSizing: 'border-box', marginTop: '4px', fontSize: '12px' },
+                  'aria-label': t.aclModeChooseProfile,
+                  onChange: (event) => setSourceProfile(event && event.target ? event.target.value : ''),
+                }, profiles.map((profile) => h('option', { key: profile.name, value: profile.name },
+                  profile.name + (profile.hasAcl ? '' : ' ' + t.aclModeNoProfileAcl)))),
+                h('p', { style: { ...SMALL, marginTop: '6px' } }, t.aclModeSourceHint),
+                h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' } },
+                  h('button', { type: 'button', style: BTN, disabled: busy, onClick: confirmShared }, t.aclModeSwitchShared),
+                  h('button', { type: 'button', style: BTN, disabled: busy, onClick: () => { setPendingShared(false); setNote(null) } }, t.aclModeCancel),
+                ),
+              )
+            : null,
+          policy && typeof policy.accessFile === 'string' && policy.accessFile !== ''
+            ? h('p', { style: { ...SMALL, wordBreak: 'break-all' } }, t.permAccessFile + ': ' + policy.accessFile)
+            : null,
           note !== null ? h('p', { role: 'status', style: STATUS(note.ok) }, note.text) : null,
         )
       }
@@ -2265,6 +2396,11 @@
               root: overviewData ? String(overviewData.root || '') : '',
               onChanged: () => { loadOverview() },
             }),
+            h(AclModeSettings, {
+              key: 'acl-mode-settings',
+              policy,
+              onChanged: () => { loadOverview() },
+            }),
             h(CorpusGallery, {
               key: 'corpus-gallery',
               collections,
@@ -2336,7 +2472,7 @@
         const policySource = policy && typeof policy.source === 'string' ? policy.source : ''
         const policySourceText = policySource === 'profile'
           ? t.permSourceProfile
-          : (policySource === 'global' && policy && policy.exists ? t.permSourceGlobal : t.permSourceNone)
+          : (policySource === 'shared' && policy && policy.exists ? t.permSourceGlobal : t.permSourceNone)
 
         /** 读当前 policy → 改 → POST；成功后用返回 policy 更新并重拉 /access。 */
         const writePolicy = (mutator, successText, clearDraft) => {

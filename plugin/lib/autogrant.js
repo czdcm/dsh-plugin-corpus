@@ -13,7 +13,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { ACCESS_FILE, policyAllowsTarget, policyDeniesTarget, readPolicySafe } from './access.js'
+import { policyAllowsTarget, policyDeniesTarget, readPolicySafe } from './access.js'
 import { isValidCollectionName, collectionNameError } from './collection-name.js'
 import { normalizePolicy, savePolicy } from './policy.js'
 
@@ -106,5 +106,3 @@ export function grantNewCollection({ acl, aclDir, dshHome, root, subject, collec
     auditError,
   }
 }
-
-export { ACCESS_FILE }

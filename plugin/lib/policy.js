@@ -1,8 +1,8 @@
 /**
  * dsh-plugin-corpus — 访问策略的读写与校验（v1.2）。
  *
- * 策略文件：<profileDir>/corpus-access.json（profile 覆盖，可选）或
- * <DSH_HOME>/corpus-access.json（全局默认）；读取时 profile 覆盖优先，替换而非合并。这里只负责：
+ * 策略文件由 ACL 模式选择：shared 用 <DSH_HOME>/corpus-access.json，
+ * independent 用 <profileDir>/corpus-access.json。这里只负责：
  *   · 读（容忍不存在/损坏）；
  *   · 校验并规范化（workspace/session 二选一、paths、expiresAt、上限）；
  *   · 保存前备份旧文件，再临时文件 + rename 覆盖；
@@ -226,6 +226,7 @@ export function policySummary(aclDir) {
   return {
     accessFile: read.accessFile,
     source: read.source,
+    mode: paths.mode,
     profileName: paths.profileName || '',
     profileFile: paths.profileFile,
     globalFile: paths.globalFile,
