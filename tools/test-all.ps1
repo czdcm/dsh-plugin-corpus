@@ -1,4 +1,4 @@
-﻿# 跑 dsh-plugin-corpus v1.7.1 的全部本地验收（不需要重启 DSH）。
+﻿# 跑 dsh-plugin-corpus v1.7.2 的全部本地验收（不需要重启 DSH）。
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-all.ps1
 $ErrorActionPreference = 'Stop'
 
@@ -52,6 +52,11 @@ Write-Host ''
 Write-Host '== 策略/权限/18 路由 =='
 & $Node tests\test-policy.mjs
 if ($LASTEXITCODE -ne 0) { throw 'test-policy.mjs 失败' }
+
+Write-Host ''
+Write-Host '== ACL 按 profile 隔离 =='
+& $Node tests\test-acl-profile.mjs
+if ($LASTEXITCODE -ne 0) { throw 'test-acl-profile.mjs 失败' }
 
 Write-Host ''
 Write-Host '== v1.3 文档提取（HTML/Office/PDF/图片） =='
